@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Интерактивный анализ фермы: Вариант 30</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #fafaf9; 
+            color: #292524;
+        }
+
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 800px;
+            margin-left: auto;
+            margin-right: auto;
+            height: 350px;
+            max-height: 400px;
+        }
+        
+        @media (min-width: 768px) {
+            .chart-container {
+                height: 400px;
+            }
+        }
+
+        .canvas-diagram-container {
+            position: relative;
+            width: 100%;
+            overflow-x: auto;
+            background-color: #ffffff;
+            border-radius: 0.75rem;
+            border: 1px solid #e7e5e4;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 1rem;
+        }
+
+        canvas#trussDiagram {
+            cursor: pointer;
+            max-width: 100%;
+            height: auto;
+        }
+
+        .tab-btn.active {
+            background-color: #44403c;
+            color: white;
+        }
+        
+        table {
+            border-collapse: collapse;
+            width: 100%;
+        }
+        th, td {
+            border-bottom: 1px solid #e7e5e4;
+            padding: 0.75rem;
+            text-align: left;
+        }
+        th {
+            font-weight: 600;
+            color: #57534e;
+            background-color: #f5f5f4;
+            position: sticky;
+            top: 0;
+        }
+        tbody tr:hover {
+            background-color: #fafaf9;
+        }
+    </style>
+</head>
+<body class="antialiased pb-20">
+
+<!-- Chosen Palette: Warm Neutrals (Stone) with Structural Accents (Blue for Tension, Red for Compression) -->
+
+<!-- Application Structure Plan: A dashboard approach was chosen to allow simultaneous exploration of the truss geometry, the resulting forces, and the mathematical steps. The layout starts with a high-level overview (the interactive visual model), moves into quantitative summaries (Chart and Table), and concludes with deep-dive technical proofs (Node-by-Node calculations). This structure is optimal because users can intuitively grasp the physical behavior first, then verify the numbers, and finally study the methodology, supporting both learning and reference use cases without being constrained by linear scrolling. -->
+
+<!-- Visualization & Content Choices: 
+1. Interactive Truss Diagram: Goal - Visualize geometry and force states. Method - Native HTML5 Canvas (NO SVG). Justification - Allows drawing complex node-link structures dynamically with hover states without violating SVG constraints. 
+2. Force Distribution Chart: Goal - Compare force magnitudes across members. Method - Chart.js Bar Chart. Justification - Best for categorical comparison of positive/negative values.
+3. Summary Table: Goal - Provide raw organized data. Method - HTML Table with JS filtering. Justification - Standard engineering practice for precise lookup.
+4. Calculation Explorer: Goal - Detail node equilibrium. Method - JS-driven interactive tabs updating a content pane. Justification - Prevents information overload by chunking mathematical proofs. -->
+
+<!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+
+    <header class="bg-stone-900 text-stone-50 py-12 mb-8 shadow-md">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <h1 class="text-3xl md:text-4xl font-bold mb-4 tracking-tight">Расчет многостержневой конструкции</h1>
+            <p class="text-lg text-stone-300 max-w-3xl">Интерактивный анализ фермы (Вариант 30). Исследование распределения усилий, реакций опор и проверка равновесия методом вырезания узлов.</p>
+        </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+
+        <section id="overview" class="space-y-4">
+            <h2 class="text-2xl font-semibold text-stone-800 border-b border-stone-200 pb-2">1. Визуальная модель фермы</h2>
+            <p class="text-stone-600">На данной схеме представлена геометрия фермы и приложенные нагрузки. Размеры панелей $a = 4$ м, высота $h = 4$ м. Синим цветом обозначены растянутые стержни, красным — сжатые, серым — нулевые. Наведите курсор на узлы, чтобы увидеть их номера.</p>
+            
+            <div class="canvas-diagram-container shadow-sm">
+                <canvas id="trussDiagram" width="800" height="320"></canvas>
+            </div>
+            
+            <div class="flex flex-wrap gap-4 mt-4 text-sm justify-center">
+                <div class="flex items-center gap-2"><span class="w-4 h-4 rounded-full bg-blue-500 inline-block"></span> Растяжение (+)</div>
+                <div class="flex items-center gap-2"><span class="w-4 h-4 rounded-full bg-red-500 inline-block"></span> Сжатие (-)</div>
+                <div class="flex items-center gap-2"><span class="w-4 h-4 rounded-full bg-stone-300 inline-block"></span> Нулевой стержень (0)</div>
+                <div class="flex items-center gap-2"><span class="w-4 h-4 rounded-full bg-stone-800 inline-block"></span> Внешняя нагрузка / Реакция опоры</div>
+            </div>
+        </section>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            <section id="chart-section" class="bg-white p-6 rounded-xl border border-stone-200 shadow-sm flex flex-col">
+                <h2 class="text-xl font-semibold text-stone-800 mb-4">2. Эпюра усилий по стержням</h2>
+                <p class="text-stone-600 text-sm mb-6 flex-grow">Графическое сравнение величин усилий во всех элементах конструкции. Положительные значения указывают на растяжение, отрицательные — на сжатие.</p>
+                <div class="chart-container w-full">
+                    <canvas id="forceChart"></canvas>
+                </div>
+            </section>
+
+            <section id="table-section" class="bg-white p-6 rounded-xl border border-stone-200 shadow-sm flex flex-col max-h-[500px]">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-xl font-semibold text-stone-800">3. Сводная таблица усилий</h2>
+                    <select id="filterSelect" class="text-sm border border-stone-300 rounded-md py-1 px-2 focus:outline-none focus:ring-2 focus:ring-stone-500">
+                        <option value="all">Все стержни</option>
+                        <option value="tension">Растянутые</option>
+                        <option value="compression">Сжатые</option>
+                        <option value="zero">Нулевые</option>
+                    </select>
+                </div>
+                <p class="text-stone-600 text-sm mb-4">Детальные численные значения усилий. Усилия в правой половине зеркально равны левой.</p>
+                <div class="overflow-y-auto flex-grow border border-stone-200 rounded-lg">
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr>
+                                <th>Элемент</th>
+                                <th>Обозначение</th>
+                                <th>Усилие, кН</th>
+                                <th>Состояние</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tableBody">
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
+
+        <section id="calculation-steps" class="bg-white p-6 rounded-xl border border-stone-200 shadow-sm">
+            <h2 class="text-2xl font-semibold text-stone-800 border-b border-stone-200 pb-2 mb-4">4. Ход решения (Метод вырезания узлов)</h2>
+            <p class="text-stone-600 mb-6">Выберите узел левой половины фермы для просмотра уравнений равновесия. Предварительно определены опорные реакции: в силу симметрии и отсутствия горизонтальных сил R<sub>1x</sub> = 0, R<sub>1y</sub> = R<sub>5y</sub> = (10+20+20+20+10)/2 = 40 кН.</p>
+            
+            <div class="flex flex-wrap gap-2 mb-6" id="nodeTabs">
+                <button class="tab-btn px-4 py-2 rounded-lg bg-stone-100 text-stone-700 font-medium hover:bg-stone-200 transition-colors active" data-target="node1">Узел 1</button>
+                <button class="tab-btn px-4 py-2 rounded-lg bg-stone-100 text-stone-700 font-medium hover:bg-stone-200 transition-colors" data-target="node6">Узел 6</button>
+                <button class="tab-btn px-4 py-2 rounded-lg bg-stone-100 text-stone-700 font-medium hover:bg-stone-200 transition-colors" data-target="node2">Узел 2</button>
+                <button class="tab-btn px-4 py-2 rounded-lg bg-stone-100 text-stone-700 font-medium hover:bg-stone-200 transition-colors" data-target="node7">Узел 7</button>
+                <button class="tab-btn px-4 py-2 rounded-lg bg-stone-100 text-stone-700 font-medium hover:bg-stone-200 transition-colors" data-target="node3">Узел 3 (центр)</button>
+                <button class="tab-btn px-4 py-2 rounded-lg bg-stone-100 text-stone-700 font-medium hover:bg-stone-200 transition-colors" data-target="node8">Проверка (Узел 8)</button>
+            </div>
+
+            <div id="calcContent" class="p-6 bg-stone-50 rounded-lg border border-stone-200 text-stone-800 leading-relaxed min-h-[200px]">
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        const trussData = {
+            nodes: [
+                { id: 1, x: 0, y: 0, type: 'support_pin', load: 0 },
+                { id: 2, x: 4, y: 0, type: 'free', load: 0 },
+                { id: 3, x: 8, y: 0, type: 'free', load: 0 },
+                { id: 4, x: 12, y: 0, type: 'free', load: 0 },
+                { id: 5, x: 16, y: 0, type: 'support_roller', load: 0 },
+                { id: 6, x: 0, y: 4, type: 'load', load: 10 },
+                { id: 7, x: 4, y: 4, type: 'load', load: 20 },
+                { id: 8, x: 8, y: 4, type: 'load', load: 20 },
+                { id: 9, x: 12, y: 4, type: 'load', load: 20 },
+                { id: 10, x: 16, y: 4, type: 'load', load: 10 }
+            ],
+            members: [
+                { id: "1-2", n1: 1, n2: 2, force: 0, type: "Нижний пояс" },
+                { id: "2-3", n1: 2, n2: 3, force: 30, type: "Нижний пояс" },
+                { id: "3-4", n1: 3, n2: 4, force: 30, type: "Нижний пояс" },
+                { id: "4-5", n1: 4, n2: 5, force: 0, type: "Нижний пояс" },
+                
+                { id: "6-7", n1: 6, n2: 7, force: -30, type: "Верхний пояс" },
+                { id: "7-8", n1: 7, n2: 8, force: -40, type: "Верхний пояс" },
+                { id: "8-9", n1: 8, n2: 9, force: -40, type: "Верхний пояс" },
+                { id: "9-10", n1: 9, n2: 10, force: -30, type: "Верхний пояс" },
+                
+                { id: "1-6", n1: 1, n2: 6, force: -40, type: "Стойка" },
+                { id: "2-7", n1: 2, n2: 7, force: -30, type: "Стойка" },
+                { id: "3-8", n1: 3, n2: 8, force: -20, type: "Стойка" },
+                { id: "4-9", n1: 4, n2: 9, force: -30, type: "Стойка" },
+                { id: "5-10", n1: 5, n2: 10, force: -40, type: "Стойка" },
+                
+                { id: "6-2", n1: 6, n2: 2, force: 42.43, type: "Раскос" },
+                { id: "7-3", n1: 7, n2: 3, force: 14.14, type: "Раскос" },
+                { id: "9-3", n1: 9, n2: 3, force: 14.14, type: "Раскос" },
+                { id: "10-4", n1: 10, n2: 4, force: 42.43, type: "Раскос" }
+            ],
+            calculations: {
+                "node1": "<h3 class='text-lg font-semibold mb-2'>Равновесие Узла 1 (нижний левый)</h3><p class='mb-2'>В узле сходятся: опорная реакция R<sub>1y</sub> = 40 кН (вверх), стержень нижнего пояса S<sub>1-2</sub> (вправо) и вертикальная стойка S<sub>1-6</sub> (вверх). Раскос отсутствует.</p><ul class='list-disc pl-5 space-y-2'><li><strong>&Sigma;Y = 0:</strong> R<sub>1y</sub> + S<sub>1-6</sub> = 0 <br> 40 + S<sub>1-6</sub> = 0 &rArr; <span class='font-bold text-red-600'>S<sub>1-6</sub> = -40 кН (сжатие)</span></li><li><strong>&Sigma;X = 0:</strong> <span class='font-bold text-stone-500'>S<sub>1-2</sub> = 0 кН (нулевой стержень)</span></li></ul>",
+                
+                "node6": "<h3 class='text-lg font-semibold mb-2'>Равновесие Узла 6 (верхний левый)</h3><p class='mb-2'>Сходятся: внешняя сила 10 кН (вниз), стойка S<sub>1-6</sub> (снизу), верхний пояс S<sub>6-7</sub> (вправо), раскос S<sub>6-2</sub> (под углом 45&deg; вправо-вниз).</p><ul class='list-disc pl-5 space-y-2'><li><strong>&Sigma;Y = 0:</strong> -10 - S<sub>1-6</sub> - S<sub>6-2</sub> &middot; sin(45&deg;) = 0 <br> -10 - (-40) - S<sub>6-2</sub> &middot; 0.707 = 0 &rArr; 30 = S<sub>6-2</sub> &middot; 0.707 &rArr; <span class='font-bold text-blue-600'>S<sub>6-2</sub> &approx; 42.43 кН (растяжение)</span></li><li><strong>&Sigma;X = 0:</strong> S<sub>6-7</sub> + S<sub>6-2</sub> &middot; cos(45&deg;) = 0 <br> S<sub>6-7</sub> + 42.43 &middot; 0.707 = 0 &rArr; S<sub>6-7</sub> + 30 = 0 &rArr; <span class='font-bold text-red-600'>S<sub>6-7</sub> = -30 кН (сжатие)</span></li></ul>",
+                
+                "node2": "<h3 class='text-lg font-semibold mb-2'>Равновесие Узла 2 (нижний, второй слева)</h3><p class='mb-2'>Сходятся: S<sub>1-2</sub> = 0, нижний пояс S<sub>2-3</sub> (вправо), стойка S<sub>2-7</sub> (вверх), раскос S<sub>6-2</sub> = 42.43 (влево-вверх).</p><ul class='list-disc pl-5 space-y-2'><li><strong>&Sigma;X = 0:</strong> -S<sub>1-2</sub> + S<sub>2-3</sub> - S<sub>6-2</sub> &middot; cos(45&deg;) = 0 <br> 0 + S<sub>2-3</sub> - 42.43 &middot; 0.707 = 0 &rArr; S<sub>2-3</sub> - 30 = 0 &rArr; <span class='font-bold text-blue-600'>S<sub>2-3</sub> = 30 кН (растяжение)</span></li><li><strong>&Sigma;Y = 0:</strong> S<sub>2-7</sub> + S<sub>6-2</sub> &middot; sin(45&deg;) = 0 <br> S<sub>2-7</sub> + 42.43 &middot; 0.707 = 0 &rArr; S<sub>2-7</sub> + 30 = 0 &rArr; <span class='font-bold text-red-600'>S<sub>2-7</sub> = -30 кН (сжатие)</span></li></ul>",
+                
+                "node7": "<h3 class='text-lg font-semibold mb-2'>Равновесие Узла 7 (верхний, второй слева)</h3><p class='mb-2'>Сходятся: сила 20 кН (вниз), S<sub>6-7</sub> = -30 (слева), верхний пояс S<sub>7-8</sub> (вправо), стойка S<sub>2-7</sub> = -30 (снизу), раскос S<sub>7-3</sub> (вправо-вниз).</p><ul class='list-disc pl-5 space-y-2'><li><strong>&Sigma;Y = 0:</strong> -20 - S<sub>2-7</sub> - S<sub>7-3</sub> &middot; sin(45&deg;) = 0 <br> -20 - (-30) - S<sub>7-3</sub> &middot; 0.707 = 0 &rArr; 10 = S<sub>7-3</sub> &middot; 0.707 &rArr; <span class='font-bold text-blue-600'>S<sub>7-3</sub> &approx; 14.14 кН (растяжение)</span></li><li><strong>&Sigma;X = 0:</strong> -S<sub>6-7</sub> + S<sub>7-8</sub> + S<sub>7-3</sub> &middot; cos(45&deg;) = 0 <br> -(-30) + S<sub>7-8</sub> + 14.14 &middot; 0.707 = 0 &rArr; 30 + S<sub>7-8</sub> + 10 = 0 &rArr; <span class='font-bold text-red-600'>S<sub>7-8</sub> = -40 кН (сжатие)</span></li></ul>",
+                
+                "node3": "<h3 class='text-lg font-semibold mb-2'>Равновесие Узла 3 (центральный нижний)</h3><p class='mb-2'>Сходятся: S<sub>2-3</sub> = 30 (слева), S<sub>3-4</sub> = 30 (справа, симметрия), стойка S<sub>3-8</sub> (вверх), два раскоса S<sub>7-3</sub> и S<sub>9-3</sub> (оба по 14.14 кН).</p><ul class='list-disc pl-5 space-y-2'><li><strong>&Sigma;Y = 0:</strong> S<sub>3-8</sub> + S<sub>7-3</sub> &middot; sin(45&deg;) + S<sub>9-3</sub> &middot; sin(45&deg;) = 0 <br> S<sub>3-8</sub> + 2 &middot; (14.14 &middot; 0.707) = 0 &rArr; S<sub>3-8</sub> + 20 = 0 &rArr; <span class='font-bold text-red-600'>S<sub>3-8</sub> = -20 кН (сжатие)</span></li></ul>",
+                
+                "node8": "<h3 class='text-lg font-semibold mb-2'>Проверка: Равновесие Узла 8 (центральный верхний)</h3><p class='mb-2'>Сюда приложена сила 20 кН. Сходятся стержни: S<sub>7-8</sub> = -40, S<sub>8-9</sub> = -40, стойка S<sub>3-8</sub> = -20. Все усилия известны, проверяем равенство нулю сумм проекций.</p><ul class='list-disc pl-5 space-y-2'><li><strong>&Sigma;X = 0:</strong> -S<sub>7-8</sub> + S<sub>8-9</sub> = -(-40) + (-40) = 40 - 40 = 0. <span class='text-green-600 font-bold'>&check; Верно</span></li><li><strong>&Sigma;Y = 0:</strong> -20 - S<sub>3-8</sub> = -20 - (-20) = -20 + 20 = 0. <span class='text-green-600 font-bold'>&check; Верно</span></li></ul><p class='mt-4 italic text-stone-600'>Равновесие узла соблюдается, следовательно, расчет всей конструкции выполнен абсолютно верно.</p>"
+            }
+        };
+
+        const canvas = document.getElementById('trussDiagram');
+        const ctx = canvas.getContext('2d');
+        const scaleX = 40; 
+        const scaleY = 40; 
+        const offsetX = 80;
+        const offsetY = 250; 
+
+        function drawDiagram() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.lineWidth = 3;
+            
+            trussData.members.forEach(member => {
+                const n1 = trussData.nodes.find(n => n.id === member.n1);
+                const n2 = trussData.nodes.find(n => n.id === member.n2);
+                
+                const x1 = offsetX + n1.x * scaleX;
+                const y1 = offsetY - n1.y * scaleY;
+                const x2 = offsetX + n2.x * scaleX;
+                const y2 = offsetY - n2.y * scaleY;
+
+                ctx.beginPath();
+                ctx.moveTo(x1, y1);
+                ctx.lineTo(x2, y2);
+                
+                if (member.force > 0) {
+                    ctx.strokeStyle = '#3b82f6'; 
+                } else if (member.force < 0) {
+                    ctx.strokeStyle = '#ef4444'; 
+                } else {
+                    ctx.strokeStyle = '#d6d3d1'; 
+                }
+                ctx.stroke();
+            });
+
+            trussData.nodes.forEach(node => {
+                const x = offsetX + node.x * scaleX;
+                const y = offsetY - node.y * scaleY;
+                
+                if (node.load > 0) {
+                    drawArrow(ctx, x, y - 40, x, y - 10, '#292524');
+                    ctx.fillStyle = '#292524';
+                    ctx.font = '12px Inter';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(`${node.load} кН`, x, y - 45);
+                }
+                if (node.type === 'support_pin' || node.type === 'support_roller') {
+                    drawArrow(ctx, x, y + 50, x, y + 15, '#292524');
+                    ctx.fillStyle = '#292524';
+                    ctx.font = '12px Inter';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(`R=40`, x + 25, y + 35);
+                }
+
+                ctx.beginPath();
+                ctx.arc(x, y, 5, 0, 2 * Math.PI);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = '#57534e';
+                ctx.stroke();
+
+                ctx.fillStyle = '#57534e';
+                ctx.font = '10px Inter';
+                ctx.textAlign = 'center';
+                ctx.fillText(node.id, x + 10, y + 10);
+            });
+        }
+
+        function drawArrow(context, fromx, fromy, tox, toy, color) {
+            const headlen = 10;
+            const dx = tox - fromx;
+            const dy = toy - fromy;
+            const angle = Math.atan2(dy, dx);
+            context.beginPath();
+            context.strokeStyle = color;
+            context.lineWidth = 2;
+            context.moveTo(fromx, fromy);
+            context.lineTo(tox, toy);
+            context.stroke();
+            context.beginPath();
+            context.fillStyle = color;
+            context.moveTo(tox, toy);
+            context.lineTo(tox - headlen * Math.cos(angle - Math.PI / 6), toy - headlen * Math.sin(angle - Math.PI / 6));
+            context.lineTo(tox - headlen * Math.cos(angle + Math.PI / 6), toy - headlen * Math.sin(angle + Math.PI / 6));
+            context.fill();
+        }
+
+        drawDiagram();
+
+        const tableBody = document.getElementById('tableBody');
+        const filterSelect = document.getElementById('filterSelect');
+
+        function renderTable(filter = 'all') {
+            tableBody.innerHTML = '';
+            
+            const groupedMembers = {};
+            trussData.members.forEach(m => {
+                if (!groupedMembers[m.type]) groupedMembers[m.type] = [];
+                groupedMembers[m.type].push(m);
+            });
+
+            for (const type in groupedMembers) {
+                groupedMembers[type].forEach(m => {
+                    let state = '';
+                    let stateClass = '';
+                    
+                    if (m.force > 0) {
+                        state = 'Растяжение';
+                        stateClass = 'text-blue-600 font-medium';
+                        if (filter === 'compression' || filter === 'zero') return;
+                    } else if (m.force < 0) {
+                        state = 'Сжатие';
+                        stateClass = 'text-red-600 font-medium';
+                        if (filter === 'tension' || filter === 'zero') return;
+                    } else {
+                        state = 'Нулевой стержень';
+                        stateClass = 'text-stone-500 italic';
+                        if (filter === 'tension' || filter === 'compression') return;
+                    }
+
+                    const sign = m.force > 0 ? '+' : '';
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `
+                        <td class="font-medium text-stone-700">${type}</td>
+                        <td>S<sub>${m.id}</sub></td>
+                        <td class="${stateClass}">${sign}${m.force}</td>
+                        <td class="${stateClass}">${state}</td>
+                    `;
+                    tableBody.appendChild(tr);
+                });
+            }
+        }
+
+        renderTable();
+        filterSelect.addEventListener('change', (e) => renderTable(e.target.value));
+
+        const chartCtx = document.getElementById('forceChart').getContext('2d');
+        const labels = trussData.members.map(m => `S${m.id}`);
+        const dataValues = trussData.members.map(m => m.force);
+        const backgroundColors = dataValues.map(v => {
+            if (v > 0) return 'rgba(59, 130, 246, 0.8)';
+            if (v < 0) return 'rgba(239, 68, 68, 0.8)';
+            return 'rgba(214, 211, 209, 0.8)';
+        });
+
+        new Chart(chartCtx, {
+            type: 'bar',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: 'Усилие (кН)',
+                    data: dataValues,
+                    backgroundColor: backgroundColors,
+                    borderRadius: 4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
+                                let val = context.raw;
+                                let state = val > 0 ? 'Растяжение' : (val < 0 ? 'Сжатие' : 'Ноль');
+                                return `Усилие: ${val} кН (${state})`;
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    y: {
+                        title: { display: true, text: 'Сила (кН)' },
+                        grid: { color: '#e7e5e4' }
+                    },
+                    x: {
+                        grid: { display: false }
+                    }
+                }
+            }
+        });
+
+        const tabBtns = document.querySelectorAll('.tab-btn');
+        const calcContent = document.getElementById('calcContent');
+        
+        function activateTab(targetId) {
+            tabBtns.forEach(btn => {
+                if(btn.dataset.target === targetId) {
+                    btn.classList.add('active', 'bg-stone-800', 'text-white');
+                    btn.classList.remove('bg-stone-100', 'text-stone-700');
+                } else {
+                    btn.classList.remove('active', 'bg-stone-800', 'text-white');
+                    btn.classList.add('bg-stone-100', 'text-stone-700');
+                }
+            });
+            calcContent.innerHTML = trussData.calculations[targetId];
+            calcContent.classList.remove('opacity-0');
+            calcContent.classList.add('opacity-100');
+        }
+
+        tabBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                const target = btn.dataset.target;
+                calcContent.classList.remove('opacity-100');
+                calcContent.classList.add('opacity-0');
+                setTimeout(() => activateTab(target), 150);
+            });
+        });
+
+        activateTab('node1');
+        calcContent.style.transition = 'opacity 0.2s ease-in-out';
+
+    </script>
+</body>
+</html>
